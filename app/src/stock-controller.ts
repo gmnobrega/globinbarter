@@ -8,6 +8,7 @@ import {
   ButtonStyle,
   ChatInputCommandInteraction,
   EmbedBuilder,
+  Message,
   type ButtonInteraction
 } from "discord.js";
 import {
@@ -22,7 +23,7 @@ import {
   SUPPORTED_CATALOG_TIERS
 } from "./catalog.js";
 import type { StockStore } from "./store.js";
-import type { Tier, UserStock } from "./types.js";
+import type { CatalogItem, Tier, UserStock } from "./types.js";
 
 const IMPORT_MAX_BYTES = 128 * 1024;
 const IMPORT_SESSION_TTL_MS = 15 * 60 * 1000;
@@ -110,6 +111,54 @@ export class StockController {
           value: item.id
         }))
     );
+    return true;
+  }
+
+  async handleMessage(message: Message): Promise<boolean> {
+    const parsed = parseStockMessage(message.content);
+
+    if (!parsed) {
+      return false;
+    }
+
+    this.cleanupImportSessions();
+
+    if (parsed.subcommand === "new") {
+      await this.handleNewStockMessage(message);
+      return true;
+    }
+
+    if (parsed.subcommand === "import") {
+      await this.handleImportMessage(message);
+      return true;
+    }
+
+    if (parsed.subcommand === "template") {
+      await this.sendTemplateMessage(message);
+      return true;
+    }
+
+    if (parsed.subcommand === "show") {
+      await this.handleShowMessage(message, parsed.args);
+      return true;
+    }
+
+    if (parsed.subcommand === "export") {
+      await this.handleExportMessage(message);
+      return true;
+    }
+
+    if (parsed.subcommand === "set") {
+      await this.handleSetMessage(message, parsed.args);
+      return true;
+    }
+
+    if (parsed.subcommand === "add") {
+      await this.handleAddMessage(message, parsed.args);
+      return true;
+    }
+
+    await message.reply(buildStockTextHelp());
     return true;
   }
 
@@ -230,6 +279,21 @@ export class StockController {
     });
   }
 
+  private async sendTemplateMessage(message: Message): Promise<void> {
+    const template = JSON.stringify(createZeroStock(), null, 2);
+    const attachment = new AttachmentBuilder(Buffer.from(template, "utf8"), {
+      name: `bdo-barter-stock-template-${CATALOG_VERSION}.json`
+    });
+
+    await message.reply({
+      content: [
+        "Here is an empty stock JSON template.",
+        "Fill quantities with non-negative whole numbers, then import it with `/stock import` and the JSON attached."
+      ].join("\n"),
+      files: [attachment]
+    });
+  }
+
   private async handleSet(interaction: ChatInputCommandInteraction): Promise<void> {
     const itemId = interaction.options.getString("item", true);
     const quantity = interaction.options.getInteger("quantity", true);
@@ -286,6 +350,181 @@ export class StockController {
       content: `Updated ${item.name}: ${previousQuantity} -> ${nextQuantity}.`,
       ephemeral: true
     });
+  }
+
+  private async handleNewStockMessage(message: Message): Promise<void> {
+    if (!this.store.stockExists(message.author.id)) {
+      this.store.resetStock(message.author.id, createZeroStock());
+      await message.reply("Created a fresh zeroed stock for you.");
+      return;
+    }
+
+    await message.reply({
+      content: "You already have a stock saved. Resetting will replace every quantity with zero.",
+      components: [
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`bdo:stock:reset:confirm:${message.author.id}`)
+            .setLabel("Reset to zero")
+            .setStyle(ButtonStyle.Danger),
+          new ButtonBuilder()
+            .setCustomId(`bdo:stock:reset:cancel:${message.author.id}`)
+            .setLabel("Cancel")
+            .setStyle(ButtonStyle.Secondary)
+        )
+      ]
+    });
+  }
+
+  private async handleImportMessage(message: Message): Promise<void> {
+    const attachment = message.attachments.first();
+
+    if (!attachment) {
+      await message.reply("Attach a JSON file to the same DM message, then send `/stock import`.");
+      return;
+    }
+
+    if (attachment.size > IMPORT_MAX_BYTES) {
+      await message.reply("That JSON file is too large for this bot stock format.");
+      return;
+    }
+
+    let stock: UserStock;
+
+    try {
+      const text = await fetchAttachmentText(attachment.url);
+      stock = normalizeImportedStock(JSON.parse(text));
+    } catch (error) {
+      await message.reply(`Import rejected: ${formatError(error)}`);
+      return;
+    }
+
+    const sessionId = randomUUID().slice(0, 8);
+    this.importSessions.set(sessionId, {
+      userId: message.author.id,
+      stock,
+      expiresAt: Date.now() + IMPORT_SESSION_TTL_MS
+    });
+
+    await message.reply({
+      content: [
+        "Import validated. Confirm to replace your current stock.",
+        "",
+        summarizeStock(stock)
+      ].join("\n"),
+      components: [
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`bdo:stock:import:confirm:${sessionId}`)
+            .setLabel("Import stock")
+            .setStyle(ButtonStyle.Primary),
+          new ButtonBuilder()
+            .setCustomId(`bdo:stock:import:cancel:${sessionId}`)
+            .setLabel("Cancel")
+            .setStyle(ButtonStyle.Secondary)
+        )
+      ]
+    });
+  }
+
+  private async handleShowMessage(message: Message, args: string[]): Promise<void> {
+    const stock = this.store.getStock(message.author.id);
+
+    if (!stock) {
+      await message.reply("No stock found yet. Send `/stock new` or `/stock import` first.");
+      return;
+    }
+
+    const tierOption = normalizeTierMessageOption(args[0]);
+
+    if (!tierOption) {
+      await message.reply("Use `/stock show`, `/stock show all`, or `/stock show 1` through `/stock show 4`.");
+      return;
+    }
+
+    await message.reply({
+      embeds: [buildStockEmbed(stock, tierOption)]
+    });
+  }
+
+  private async handleExportMessage(message: Message): Promise<void> {
+    const stock = this.store.getStock(message.author.id);
+
+    if (!stock) {
+      await message.reply("No stock found yet. Send `/stock new` or `/stock import` first.");
+      return;
+    }
+
+    const exported = JSON.stringify(stock, null, 2);
+    const attachment = new AttachmentBuilder(Buffer.from(exported, "utf8"), {
+      name: `bdo-barter-stock-${message.author.id}.json`
+    });
+
+    await message.reply({
+      content: `Exported your ${CATALOG_VERSION} stock JSON.`,
+      files: [attachment]
+    });
+  }
+
+  private async handleSetMessage(message: Message, args: string[]): Promise<void> {
+    const parsed = parseQuantityEditArgs(args);
+
+    if (!parsed) {
+      await message.reply("Use `/stock set <item id or name> <quantity>`, for example `/stock set t4-elmo-da-cavalaria-naval 19`.");
+      return;
+    }
+
+    if (parsed.quantity < 0) {
+      await message.reply("Quantity must be zero or higher.");
+      return;
+    }
+
+    const item = await resolveTextItemOrReply(message, parsed.itemQuery);
+
+    if (!item) {
+      return;
+    }
+
+    const stock = this.store.getStock(message.author.id) ?? createZeroStock();
+    const previousQuantity = stock.quantities[item.id] ?? 0;
+    stock.quantities[item.id] = parsed.quantity;
+    this.store.saveStock(message.author.id, stock);
+
+    await message.reply(`Updated ${item.name}: ${previousQuantity} -> ${parsed.quantity}.`);
+  }
+
+  private async handleAddMessage(message: Message, args: string[]): Promise<void> {
+    const parsed = parseQuantityEditArgs(args);
+
+    if (!parsed) {
+      await message.reply("Use `/stock add <item id or name> <quantity>`, for example `/stock add t4-elmo-da-cavalaria-naval -2`.");
+      return;
+    }
+
+    if (parsed.quantity === 0) {
+      await message.reply("Adjustment amount cannot be zero.");
+      return;
+    }
+
+    const item = await resolveTextItemOrReply(message, parsed.itemQuery);
+
+    if (!item) {
+      return;
+    }
+
+    const stock = this.store.getStock(message.author.id) ?? createZeroStock();
+    const previousQuantity = stock.quantities[item.id] ?? 0;
+    const nextQuantity = previousQuantity + parsed.quantity;
+
+    if (nextQuantity < 0) {
+      await message.reply(`That would make ${item.name} negative. Current quantity is ${previousQuantity}.`);
+      return;
+    }
+
+    stock.quantities[item.id] = nextQuantity;
+    this.store.saveStock(message.author.id, stock);
+
+    await message.reply(`Updated ${item.name}: ${previousQuantity} -> ${nextQuantity}.`);
   }
 
   private async handleShow(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -486,8 +725,90 @@ function searchCatalogItems(query: string) {
 
 function normalizeSearchText(value: string): string {
   return value
+    .replace(/^\[nivel \d+\]\s*/iu, "")
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase()
     .trim();
+}
+
+function parseStockMessage(content: string): { subcommand: string; args: string[] } | null {
+  const parts = content.trim().split(/\s+/u).filter(Boolean);
+
+  if (parts.length === 0 || (parts[0].toLowerCase() !== "/stock" && parts[0].toLowerCase() !== "stock")) {
+    return null;
+  }
+
+  return {
+    subcommand: (parts[1] ?? "help").toLowerCase(),
+    args: parts.slice(2)
+  };
+}
+
+function normalizeTierMessageOption(value: string | undefined): string | null {
+  if (!value || value.toLowerCase() === "all") {
+    return "all";
+  }
+
+  const normalized = value.toLowerCase().replace(/^t/u, "");
+
+  if (["1", "2", "3", "4"].includes(normalized)) {
+    return normalized;
+  }
+
+  return null;
+}
+
+function parseQuantityEditArgs(args: string[]): { itemQuery: string; quantity: number } | null {
+  if (args.length < 2) {
+    return null;
+  }
+
+  const quantity = Number(args[args.length - 1]);
+
+  if (!Number.isInteger(quantity)) {
+    return null;
+  }
+
+  return {
+    itemQuery: args.slice(0, -1).join(" "),
+    quantity
+  };
+}
+
+async function resolveTextItemOrReply(message: Message, query: string): Promise<CatalogItem | null> {
+  const matches = searchCatalogItems(query);
+
+  if (matches.length === 1) {
+    return matches[0];
+  }
+
+  if (matches.length === 0) {
+    await message.reply(`I could not find an item matching "${query}". Try an item id from \`/stock template\`, like \`t4-elmo-da-cavalaria-naval\`.`);
+    return null;
+  }
+
+  const suggestions = matches
+    .slice(0, 8)
+    .map((item) => `- \`${item.id}\` ${item.name}`)
+    .join("\n");
+
+  await message.reply([
+    `"${query}" matched multiple items. Try one of these item ids:`,
+    suggestions
+  ].join("\n"));
+  return null;
+}
+
+function buildStockTextHelp(): string {
+  return [
+    "DM stock commands:",
+    "`/stock new`",
+    "`/stock show [all|1|2|3|4]`",
+    "`/stock template`",
+    "`/stock import` with a JSON file attached",
+    "`/stock export`",
+    "`/stock set <item id or name> <quantity>`",
+    "`/stock add <item id or name> <quantity>`"
+  ].join("\n");
 }

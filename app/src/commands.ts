@@ -1,4 +1,8 @@
-import { SlashCommandBuilder } from "discord.js";
+import {
+  ApplicationIntegrationType,
+  InteractionContextType,
+  SlashCommandBuilder
+} from "discord.js";
 
 export const stockCommand = new SlashCommandBuilder()
   .setName("stock")
@@ -94,4 +98,11 @@ export const barterCommand = new SlashCommandBuilder()
   .setDescription("Start a guided barter update flow.");
 
 export const commandBuilders = [stockCommand, barterCommand] as const;
-export const commandPayloads = commandBuilders.map((command) => command.toJSON());
+
+export const guildCommandPayloads = commandBuilders.map((command) => command.toJSON());
+
+export const globalCommandPayloads = commandBuilders.map((command) => ({
+  ...command.toJSON(),
+  integration_types: [ApplicationIntegrationType.GuildInstall],
+  contexts: [InteractionContextType.Guild, InteractionContextType.BotDM]
+}));

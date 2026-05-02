@@ -15,6 +15,8 @@ docker compose up --build
 
 The bot stores SQLite data in `./data/bdo-barter.sqlite` through the Docker volume mount.
 
+The bot also supports commands in DMs with the bot. DM slash commands are global commands, so they can take longer to appear than guild test commands. As an immediate fallback, the bot also understands private text messages like `/stock show`, `/stock template`, and `/barter`.
+
 Stopping the container does not delete data when running with the provided Compose file, because `./data` is bind-mounted into the container. Cloud deploys must attach persistent storage to `/app/data`; otherwise data can be lost on redeploy.
 
 ## Commands
@@ -29,6 +31,8 @@ Stopping the container does not delete data when running with the provided Compo
 - `/barter` starts the guided barter flow with selects, buttons, and modals.
 
 Users can recover their own data by keeping `/stock export` backups and restoring them with `/stock import`. They can also fix single-item mistakes with `/stock set` or `/stock add`.
+
+In a private DM with the bot, the same stock commands can be sent as text. For imports, attach the JSON file and send `/stock import` in the same message.
 
 ## Barter Rules
 

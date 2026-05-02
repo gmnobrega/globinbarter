@@ -4,6 +4,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ChatInputCommandInteraction,
+  Message,
   ModalBuilder,
   StringSelectMenuBuilder,
   TextInputBuilder,
@@ -69,6 +70,39 @@ export class BarterController {
         buildCancelRow(sessionId)
       ],
       ephemeral: true
+    });
+
+    return true;
+  }
+
+  async handleMessage(message: Message): Promise<boolean> {
+    const content = message.content.trim().toLowerCase();
+
+    if (content !== "/barter" && content !== "barter") {
+      return false;
+    }
+
+    this.cleanupSessions();
+
+    const stock = this.store.getStock(message.author.id);
+
+    if (!stock) {
+      await message.reply("No stock found yet. Send `/stock new` or `/stock import` first.");
+      return true;
+    }
+
+    const sessionId = randomUUID().slice(0, 8);
+    this.sessions.set(sessionId, {
+      userId: message.author.id,
+      expiresAt: Date.now() + BARTER_SESSION_TTL_MS
+    });
+
+    await message.reply({
+      content: "Choose the barter source tier.",
+      components: [
+        new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(buildTierSelect(sessionId)),
+        buildCancelRow(sessionId)
+      ]
     });
 
     return true;

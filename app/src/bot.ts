@@ -2,6 +2,7 @@ import {
   Client,
   Events,
   GatewayIntentBits,
+  Partials,
   type Interaction
 } from "discord.js";
 import { BarterController } from "./barter-controller.js";
@@ -20,7 +21,8 @@ export async function startBot(config: AppConfig): Promise<void> {
   const barterController = new BarterController(store);
 
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds]
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages],
+    partials: [Partials.Channel]
   });
 
   client.once(Events.ClientReady, (readyClient) => {
@@ -34,6 +36,30 @@ export async function startBot(config: AppConfig): Promise<void> {
     } catch (error) {
       console.error("Interaction handler failed:", error);
       await replyWithFailure(interaction);
+    }
+  });
+
+  client.on(Events.MessageCreate, async (message) => {
+    if (message.author.bot || message.guildId) {
+      return;
+    }
+
+    try {
+      if (await stockController.handleMessage(message)) {
+        return;
+      }
+
+      if (await barterController.handleMessage(message)) {
+        return;
+      }
+
+      await message.reply([
+        "I work in DMs with slash commands or text commands.",
+        "Try `/stock show`, `/stock new`, `/stock template`, `/stock import`, `/stock set`, `/stock add`, `/stock export`, or `/barter` here."
+      ].join("\n"));
+    } catch (error) {
+      console.error("DM message handler failed:", error);
+      await message.reply("Something went wrong while handling that DM.");
     }
   });
 
