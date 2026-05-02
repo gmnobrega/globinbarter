@@ -19,6 +19,7 @@ The bot stores SQLite data in `./data/bdo-barter.sqlite` through the Docker volu
 
 - `/stock new` creates a zeroed stock, with overwrite confirmation.
 - `/stock import file:<json>` validates and previews a bot stock JSON before replacing your stock.
+- `/stock template` sends an empty import-ready JSON template.
 - `/stock show tier:<all|1|2|3|4> public:<false|true>` shows stock, private by default.
 - `/stock export` sends your stock JSON as a backup file.
 - `/barter` starts the guided barter flow with selects, buttons, and modals.

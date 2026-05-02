@@ -26,6 +26,7 @@ describe("catalog", () => {
 
     expect(Object.keys(stock.quantities)).toHaveLength(56);
     expect(Object.values(stock.quantities).every((quantity) => quantity === 0)).toBe(true);
+    expect(normalizeImportedStock(stock)).toEqual(stock);
   });
 
   it("normalizes a valid partial import and rejects unsafe quantities", () => {

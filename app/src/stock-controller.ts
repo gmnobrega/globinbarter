@@ -60,6 +60,11 @@ export class StockController {
       return true;
     }
 
+    if (subcommand === "template") {
+      await this.handleTemplate(interaction);
+      return true;
+    }
+
     if (subcommand === "show") {
       await this.handleShow(interaction);
       return true;
@@ -170,6 +175,22 @@ export class StockController {
             .setStyle(ButtonStyle.Secondary)
         )
       ],
+      ephemeral: true
+    });
+  }
+
+  private async handleTemplate(interaction: ChatInputCommandInteraction): Promise<void> {
+    const template = JSON.stringify(createZeroStock(), null, 2);
+    const attachment = new AttachmentBuilder(Buffer.from(template, "utf8"), {
+      name: `bdo-barter-stock-template-${CATALOG_VERSION}.json`
+    });
+
+    await interaction.reply({
+      content: [
+        "Here is an empty stock JSON template.",
+        "Fill quantities with non-negative whole numbers, then import it with `/stock import`."
+      ].join("\n"),
+      files: [attachment],
       ephemeral: true
     });
   }

@@ -21,6 +21,11 @@ export const stockCommand = new SlashCommandBuilder()
   )
   .addSubcommand((subcommand) =>
     subcommand
+      .setName("template")
+      .setDescription("Download an empty JSON template that can be imported later.")
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName("show")
       .setDescription("Show your current stock.")
       .addStringOption((option) =>
