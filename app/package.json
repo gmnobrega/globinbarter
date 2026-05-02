@@ -1,0 +1,27 @@
+{
+  "name": "bdo-barter-stock-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "catalog:generate": "node ../scripts/generate-catalog.mjs",
+    "dev": "tsx src/index.ts",
+    "register": "tsx src/register-commands.ts",
+    "start": "node dist/index.js",
+    "test": "NODE_OPTIONS=--disable-warning=ExperimentalWarning TMPDIR=/tmp TEMP=/tmp TMP=/tmp vitest run"
+  },
+  "dependencies": {
+    "discord.js": "^14.18.0",
+    "dotenv": "^16.4.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
