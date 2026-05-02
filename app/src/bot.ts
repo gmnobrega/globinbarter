@@ -65,6 +65,12 @@ async function handleInteraction(
     }
   }
 
+  if (interaction.isAutocomplete()) {
+    if (await stockController.handleAutocomplete(interaction)) {
+      return;
+    }
+  }
+
   if (interaction.isStringSelectMenu()) {
     if (await barterController.handleSelect(interaction)) {
       return;

@@ -15,14 +15,20 @@ docker compose up --build
 
 The bot stores SQLite data in `./data/bdo-barter.sqlite` through the Docker volume mount.
 
+Stopping the container does not delete data when running with the provided Compose file, because `./data` is bind-mounted into the container. Cloud deploys must attach persistent storage to `/app/data`; otherwise data can be lost on redeploy.
+
 ## Commands
 
 - `/stock new` creates a zeroed stock, with overwrite confirmation.
 - `/stock import file:<json>` validates and previews a bot stock JSON before replacing your stock.
 - `/stock template` sends an empty import-ready JSON template.
+- `/stock set item:<item> quantity:<number>` sets one item to an exact quantity, creating your stock if needed.
+- `/stock add item:<item> quantity:<number>` adds or subtracts one item quantity, creating your stock if needed.
 - `/stock show tier:<all|1|2|3|4> public:<false|true>` shows stock, private by default.
 - `/stock export` sends your stock JSON as a backup file.
 - `/barter` starts the guided barter flow with selects, buttons, and modals.
+
+Users can recover their own data by keeping `/stock export` backups and restoring them with `/stock import`. They can also fix single-item mistakes with `/stock set` or `/stock add`.
 
 ## Barter Rules
 

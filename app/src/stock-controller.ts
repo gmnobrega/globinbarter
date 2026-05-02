@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   ActionRowBuilder,
   AttachmentBuilder,
+  AutocompleteInteraction,
   ButtonBuilder,
   ButtonStyle,
   ChatInputCommandInteraction,
@@ -11,7 +12,9 @@ import {
 } from "discord.js";
 import {
   CATALOG_VERSION,
+  CATALOG_ITEMS,
   createZeroStock,
+  getCatalogItem,
   getItemsByTier,
   normalizeImportedStock,
   StockValidationError,
@@ -65,6 +68,16 @@ export class StockController {
       return true;
     }
 
+    if (subcommand === "set") {
+      await this.handleSet(interaction);
+      return true;
+    }
+
+    if (subcommand === "add") {
+      await this.handleAdd(interaction);
+      return true;
+    }
+
     if (subcommand === "show") {
       await this.handleShow(interaction);
       return true;
@@ -76,6 +89,28 @@ export class StockController {
     }
 
     return false;
+  }
+
+  async handleAutocomplete(interaction: AutocompleteInteraction): Promise<boolean> {
+    if (interaction.commandName !== "stock") {
+      return false;
+    }
+
+    const focusedOption = interaction.options.getFocused(true);
+
+    if (focusedOption.name !== "item") {
+      return false;
+    }
+
+    await interaction.respond(
+      searchCatalogItems(String(focusedOption.value))
+        .slice(0, 25)
+        .map((item) => ({
+          name: item.name,
+          value: item.id
+        }))
+    );
+    return true;
   }
 
   async handleButton(interaction: ButtonInteraction): Promise<boolean> {
@@ -191,6 +226,64 @@ export class StockController {
         "Fill quantities with non-negative whole numbers, then import it with `/stock import`."
       ].join("\n"),
       files: [attachment],
+      ephemeral: true
+    });
+  }
+
+  private async handleSet(interaction: ChatInputCommandInteraction): Promise<void> {
+    const itemId = interaction.options.getString("item", true);
+    const quantity = interaction.options.getInteger("quantity", true);
+
+    if (quantity < 0) {
+      await interaction.reply({
+        content: "Quantity must be zero or higher.",
+        ephemeral: true
+      });
+      return;
+    }
+
+    const item = getCatalogItem(itemId);
+    const stock = this.store.getStock(interaction.user.id) ?? createZeroStock();
+    const previousQuantity = stock.quantities[item.id] ?? 0;
+    stock.quantities[item.id] = quantity;
+    this.store.saveStock(interaction.user.id, stock);
+
+    await interaction.reply({
+      content: `Updated ${item.name}: ${previousQuantity} -> ${quantity}.`,
+      ephemeral: true
+    });
+  }
+
+  private async handleAdd(interaction: ChatInputCommandInteraction): Promise<void> {
+    const itemId = interaction.options.getString("item", true);
+    const quantityDelta = interaction.options.getInteger("quantity", true);
+
+    if (quantityDelta === 0) {
+      await interaction.reply({
+        content: "Adjustment amount cannot be zero.",
+        ephemeral: true
+      });
+      return;
+    }
+
+    const item = getCatalogItem(itemId);
+    const stock = this.store.getStock(interaction.user.id) ?? createZeroStock();
+    const previousQuantity = stock.quantities[item.id] ?? 0;
+    const nextQuantity = previousQuantity + quantityDelta;
+
+    if (nextQuantity < 0) {
+      await interaction.reply({
+        content: `That would make ${item.name} negative. Current quantity is ${previousQuantity}.`,
+        ephemeral: true
+      });
+      return;
+    }
+
+    stock.quantities[item.id] = nextQuantity;
+    this.store.saveStock(interaction.user.id, stock);
+
+    await interaction.reply({
+      content: `Updated ${item.name}: ${previousQuantity} -> ${nextQuantity}.`,
       ephemeral: true
     });
   }
@@ -376,4 +469,25 @@ function formatError(error: unknown): string {
   }
 
   return "unknown validation error.";
+}
+
+function searchCatalogItems(query: string) {
+  const normalizedQuery = normalizeSearchText(query);
+
+  if (!normalizedQuery) {
+    return CATALOG_ITEMS;
+  }
+
+  return CATALOG_ITEMS.filter((item) => {
+    const haystack = normalizeSearchText(`${item.id} ${item.name}`);
+    return haystack.includes(normalizedQuery);
+  });
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .trim();
 }

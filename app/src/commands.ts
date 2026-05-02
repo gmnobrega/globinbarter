@@ -26,6 +26,43 @@ export const stockCommand = new SlashCommandBuilder()
   )
   .addSubcommand((subcommand) =>
     subcommand
+      .setName("set")
+      .setDescription("Set one barter item to an exact quantity.")
+      .addStringOption((option) =>
+        option
+          .setName("item")
+          .setDescription("Item to update.")
+          .setRequired(true)
+          .setAutocomplete(true)
+      )
+      .addIntegerOption((option) =>
+        option
+          .setName("quantity")
+          .setDescription("New exact quantity.")
+          .setRequired(true)
+          .setMinValue(0)
+      )
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName("add")
+      .setDescription("Add or subtract a quantity from one barter item.")
+      .addStringOption((option) =>
+        option
+          .setName("item")
+          .setDescription("Item to update.")
+          .setRequired(true)
+          .setAutocomplete(true)
+      )
+      .addIntegerOption((option) =>
+        option
+          .setName("quantity")
+          .setDescription("Adjustment amount. Use a negative number to subtract.")
+          .setRequired(true)
+      )
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName("show")
       .setDescription("Show your current stock.")
       .addStringOption((option) =>
